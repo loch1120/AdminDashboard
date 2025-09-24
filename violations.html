@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Violations</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={darkMode:'class'}</script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js";
+    import { 
+      getFirestore, 
+      collection, 
+      onSnapshot, 
+      doc, 
+      getDoc,
+      getDocs
+    } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js";
+
+    // 🔹 Firebase Config
+    const firebaseConfig = {
+      apiKey: "AIzaSyAByx95P9yr4vgot9wV46Mx7HKnffPjZtE",
+      authDomain: "driver-scoring-app.firebaseapp.com",
+      projectId: "driver-scoring-app",
+      storageBucket: "driver-scoring-app.firebasestorage.app",
+      messagingSenderId: "555483694975",
+      appId: "1:555483694975:web:6afbab480ed3e6feb17c4a",
+      measurementId: "G-D591VW6KN9"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // 🔹 Redirect if not logged in
+    onAuthStateChanged(auth, user => { if (!user) window.location.href = "login.html"; });
+
+    // Pagination + Filters
+    let violations = [];
+    let filteredViolations = [];
+    let officers = new Set();
+    let currentPage = 1;
+    const rowsPerPage = 5;
+
+    function renderTable() {
+      const table = document.getElementById("violationsTable");
+      table.innerHTML = "";
+
+      if (filteredViolations.length === 0) {
+        table.innerHTML = `<tr><td colspan="7" class="text-center p-4">No violations found</td></tr>`;
+        return;
+      }
+
+      const totalPages = Math.ceil(filteredViolations.length / rowsPerPage);
+      const start = (currentPage - 1) * rowsPerPage;
+      const end = start + rowsPerPage;
+      const pageData = filteredViolations.slice(start, end);
+
+      table.innerHTML = pageData.map(d => {
+        const date = d.timeClient?.toDate?.() || d.time?.toDate?.() || new Date();
+
+        let imgLinks = "-";
+        if (Array.isArray(d.images) && d.images.length > 0) {
+          imgLinks = d.images.map((url, i) =>
+            `<a href="${url}" target="_blank" class="text-blue-400 underline">Image ${i+1}</a>`
+          ).join(", ");
+        }
+
+        let officerDisplay = d.loggedBy || "-";
+        if (d.officerName) {
+          officerDisplay = `${d.badgeId || "N/A"} - ${d.officerName}`;
+        }
+
+        return `
+          <tr class="border-b border-gray-200 dark:border-gray-700">
+            <td class="p-2">${d.license || "-"}</td>
+            <td class="p-2">${d.title || "-"}</td>
+            <td class="p-2">${d.points ?? 0}</td>
+            <td class="p-2">${officerDisplay}</td>
+            <td class="p-2">${d.comment || "-"}</td>
+            <td class="p-2">${date.toLocaleString()}</td>
+            <td class="p-2">${imgLinks}</td>
+          </tr>`;
+      }).join("");
+
+      document.getElementById("prevBtn").disabled = (currentPage === 1);
+      document.getElementById("nextBtn").disabled = (currentPage === totalPages);
+    }
+
+    function changePage(step) {
+      const totalPages = Math.ceil(filteredViolations.length / rowsPerPage);
+      currentPage = Math.min(Math.max(1, currentPage + step), totalPages);
+      renderTable();
+    }
+
+    function applyFilters() {
+      const searchQuery = document.getElementById("searchInput").value.toLowerCase();
+      const officerFilter = document.getElementById("officerFilter").value;
+
+      filteredViolations = violations.filter(d => {
+        const matchesSearch =
+          (d.license || "").toLowerCase().includes(searchQuery) ||
+          (d.title || "").toLowerCase().includes(searchQuery) ||
+          (d.comment || "").toLowerCase().includes(searchQuery);
+
+        const matchesOfficer =
+          officerFilter === "all" || d.loggedBy === officerFilter;
+
+        return matchesSearch && matchesOfficer;
+      });
+
+      currentPage = 1;
+      renderTable();
+    }
+
+    // 🔹 Fetch Violations
+    onSnapshot(collection(db, "violations"), async (snapshot) => {
+      violations = [];
+      officers.clear();
+
+      for (const docSnap of snapshot.docs) {
+        const d = docSnap.data();
+        let officerName = null, badgeId = null;
+
+        if (d.loggedBy) {
+          try {
+            const officerSnap = await getDoc(doc(db, "users", d.loggedBy));
+            if (officerSnap.exists()) {
+              const officerData = officerSnap.data();
+              officerName = officerData.name || "Unknown";
+              badgeId = officerData.badgeId || "N/A";
+              officers.add({ id: d.loggedBy, name: officerName, badgeId });
+            }
+          } catch (err) {
+            console.error("Error fetching officer details:", err);
+          }
+        }
+
+        violations.push({ ...d, officerName, badgeId });
+      }
+
+      filteredViolations = violations;
+      updateOfficerFilter();
+      renderTable();
+    });
+
+    function updateOfficerFilter() {
+      const select = document.getElementById("officerFilter");
+      select.innerHTML = `<option value="all">All Officers</option>`;
+      officers.forEach(officer => {
+        select.innerHTML += `<option value="${officer.id}">${officer.badgeId || "N/A"} - ${officer.name}</option>`;
+      });
+    }
+
+    // 🔹 Export Report
+    window.exportReport = async function () {
+      try {
+        const snapshot = await getDocs(collection(db, 'violations'));
+        const data = [];
+
+        for (const docSnap of snapshot.docs) {
+          const item = docSnap.data();
+
+          let officerDisplay = item.loggedBy || '';
+          if (item.loggedBy) {
+            try {
+              const officerSnap = await getDoc(doc(db, 'users', item.loggedBy));
+              if (officerSnap.exists()) {
+                const officerData = officerSnap.data();
+                officerDisplay = officerData.badgeId || "N/A"; // Only badgeId
+              }
+            } catch (err) {
+              console.error("Error fetching officer for report:", err);
+            }
+          }
+
+          data.push({
+            id: docSnap.id,
+            time: item.time ? new Date(item.time.seconds * 1000).toLocaleString() : "",
+            loggedBy: officerDisplay,
+            license: item.license || "",
+            title: item.title || "",
+            comment: item.comment || "",
+            points: item.points ? Number(item.points) : 0,
+            images: Array.isArray(item.images) ? item.images.length : 0
+          });
+        }
+
+        if (data.length === 0) {
+          alert('No violations to export.');
+          return;
+        }
+
+        const csv = Papa.unparse(data);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `violations_report_${new Date().toISOString().slice(0,10)}.csv`;
+        link.click();
+
+      } catch (error) {
+        console.error('Error exporting report:', error);
+        alert('Failed to export report. Check console.');
+      }
+    }
+
+    // Expose globally
+    window.changePage = changePage;
+    window.applyFilters = applyFilters;
+    window.signOut = signOut;
+  </script>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-gray-100 flex h-screen">
+
+  <!-- Sidebar -->
+  <aside class="w-64 bg-white dark:bg-gray-800 shadow-lg flex flex-col">
+    <div class="p-6 text-2xl font-bold text-blue-600 dark:text-blue-400">Admin</div>
+    <nav class="flex-1 space-y-2 px-4">
+      <a href="index.html" data-page="index" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700"><i data-lucide="layout-dashboard" class="w-5 h-5 mr-2"></i> Dashboard</a>
+      <a href="drivers.html" data-page="drivers" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700"><i data-lucide="users" class="w-5 h-5 mr-2"></i> Drivers</a>
+      <a href="officers.html" data-page="officers" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700"><i data-lucide="shield" class="w-5 h-5 mr-2"></i> Officers</a>
+      <a href="violations.html" data-page="violations" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700"><i data-lucide="alert-triangle" class="w-5 h-5 mr-2"></i> Violations</a>
+      <a href="appeals.html" data-page="appeals" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700"><i data-lucide="inbox" class="w-5 h-5 mr-2"></i> Appeals</a>
+    </nav>
+    <button class="m-4 flex items-center p-2 rounded-lg bg-red-600 text-white hover:bg-red-700" onclick="signOut(auth)">
+      <i data-lucide="log-out" class="w-5 h-5 mr-2"></i> Logout
+    </button>
+  </aside>
+
+  <!-- Main -->
+  <main class="flex-1 flex flex-col p-6">
+    <h1 class="text-2xl font-bold mb-4">Violations</h1>
+
+    <!-- Filters -->
+    <div class="flex flex-wrap items-center gap-4 mb-4">
+      <input 
+        id="searchInput"
+        type="text" 
+        placeholder="Search violations..." 
+        class="p-2 border border-gray-300 rounded w-64 dark:bg-gray-700 dark:border-gray-600"
+        oninput="applyFilters()">
+
+      <select 
+        id="officerFilter" 
+        class="p-2 border border-gray-300 rounded dark:bg-gray-700 dark:border-gray-600"
+        onchange="applyFilters()">
+        <option value="all">All Officers</option>
+      </select>
+    </div>
+
+    <div class="mb-4">
+      <button id="exportBtn" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700" onclick="exportReport()">
+        Export Report
+      </button>
+    </div>
+
+    <!-- Table -->
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead>
+          <tr class="bg-gray-200 dark:bg-gray-700">
+            <th class="p-2">License</th>
+            <th class="p-2">Title</th>
+            <th class="p-2">Points</th>
+            <th class="p-2">Logged By</th>
+            <th class="p-2">Comment</th>
+            <th class="p-2">Time</th>
+            <th class="p-2">Images</th>
+          </tr>
+        </thead>
+        <tbody id="violationsTable"></tbody>
+      </table>
+    </div>
+
+    <!-- Pagination -->
+    <div class="flex items-center gap-2 mt-4">
+      <button id="prevBtn" onclick="changePage(-1)" class="px-3 py-1 bg-gray-700 text-white rounded hover:bg-gray-600">Previous</button>
+      <button id="nextBtn" onclick="changePage(1)" class="px-3 py-1 bg-gray-700 text-white rounded hover:bg-gray-600">Next</button>
+    </div>
+  </main>
+
+  <script>lucide.createIcons();</script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <script>
+    // Highlight active sidebar link
+    const links = document.querySelectorAll("aside nav a");
+    const currentSidebarPage = location.pathname.split("/").pop().replace(".html","");
+    links.forEach(link => {
+      if(link.dataset.page === currentSidebarPage){
+        link.classList.add("bg-gray-300", "dark:bg-gray-700", "font-bold");
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Admin Dashboard</title>
+
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config={darkMode:'class'};</script>
+
+<!-- Lucide Icons -->
+<script src="https://unpkg.com/lucide@latest"></script>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- Firebase -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js";
+import { getFirestore, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAByx95P9yr4vgot9wV46Mx7HKnffPjZtE",
+  authDomain: "driver-scoring-app.firebaseapp.com",
+  projectId: "driver-scoring-app",
+  storageBucket: "driver-scoring-app.firebasestorage.app",
+  messagingSenderId: "555483694975",
+  appId: "1:555483694975:web:6afbab480ed3e6feb17c4a",
+  measurementId: "G-D591VW6KN9"
+};
+
+// Init Firebase
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// DOM elements
+const adminName = document.getElementById("adminName");
+const driversCount = document.getElementById("driversCount");
+const officersCount = document.getElementById("officersCount");
+const violationsCount = document.getElementById("violationsCount");
+const appealsCount = document.getElementById("appealsCount");
+const driversTable = document.getElementById("driversTable");
+
+// Charts
+let violationsChart, pointsChart;
+
+// ---- Auth check ----
+onAuthStateChanged(auth, async (user) => {
+  if(!user) {
+    window.location.href = "login.html";
+    return;
+  }
+  adminName.textContent = user.email || "Admin";
+
+  // Drivers
+  onSnapshot(collection(db, "users"), snapshot => {
+    let driverData = [];
+    let safe = 0, warning = 0, critical = 0;
+    let officerCount = 0;
+
+    snapshot.forEach(doc => {
+      const d = doc.data();
+      if(d.role === "driver") {
+        driverData.push(d);
+        if(d.points>50) critical++;
+        else if(d.points>20) warning++;
+        else safe++;
+      } else if(d.role==="officer") {
+        officerCount++;
+      }
+    });
+
+    driversCount.textContent = driverData.length;
+    officersCount.textContent = officerCount;
+
+    // Populate drivers table
+    driversTable.innerHTML = "";
+    driverData.forEach(d => {
+      const status = d.points>50 ? "Critical" : d.points>20 ? "Warning" : "Safe";
+      const statusColor = status==="Critical" ? "bg-red-500" : status==="Warning" ? "bg-yellow-500" : "bg-green-500";
+      driversTable.innerHTML += `
+        <tr class="border-b border-gray-200 dark:border-gray-700">
+          <td class="p-2">${d.name||"Unknown"}</td>
+          <td class="p-2">${d.licenseUpper||"-"}</td>
+          <td class="p-2">${d.points??0}</td>
+          <td class="p-2">
+            <span class="px-2 py-1 text-xs rounded-full text-white ${statusColor}">${status}</span>
+          </td>
+        </tr>`;
+    });
+
+    updatePointsChart(safe, warning, critical);
+  });
+
+  // Violations
+  onSnapshot(collection(db,"violations"), snapshot=>{
+    violationsCount.textContent = snapshot.size;
+
+    let monthly = {};
+    snapshot.forEach(doc=>{
+      const t = doc.data().timeClient?.toDate?.() || new Date();
+      const key = t.toLocaleString("default",{month:"short"});
+      monthly[key] = (monthly[key]||0)+1;
+    });
+
+    updateViolationsChart(Object.keys(monthly), Object.values(monthly));
+  });
+
+  // Appeals
+  onSnapshot(collection(db,"appeals"), snapshot=>{
+    appealsCount.textContent = snapshot.size;
+  });
+});
+
+// ---- Charts ----
+function updateViolationsChart(labels, data){
+  if(violationsChart) violationsChart.destroy();
+  violationsChart = new Chart(document.getElementById("violationsChart"), {
+    type:"line",
+    data:{ labels, datasets:[{label:"Violations", data, borderColor:"#ef4444", backgroundColor:"rgba(239,68,68,0.2)"}] },
+  });
+}
+
+function updatePointsChart(safe, warning, critical){
+  if(pointsChart) pointsChart.destroy();
+  pointsChart = new Chart(document.getElementById("pointsChart"),{
+    type:"doughnut",
+    data:{ labels:["Safe","Warning","Critical"], datasets:[{data:[safe,warning,critical], backgroundColor:["#10b981","#f59e0b","#ef4444"]}] },
+  });
+}
+
+// Logout
+document.addEventListener("DOMContentLoaded",()=>{
+  document.querySelector("button.bg-red-600").addEventListener("click",()=>signOut(auth));
+});
+
+// Sidebar active highlight
+document.addEventListener("DOMContentLoaded",()=>{
+  const links = document.querySelectorAll("aside nav a");
+  const currentPage = location.pathname.split("/").pop().replace(".html","");
+  links.forEach(link=>{
+    if(link.dataset.page === currentPage){
+      link.classList.add("bg-gray-300","dark:bg-gray-700","font-bold");
+    }
+  });
+});
+</script>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-800 dark:text-gray-100">
+<div class="flex h-screen">
+  <!-- Sidebar -->
+  <aside class="w-64 bg-white dark:bg-gray-800 shadow-lg flex flex-col">
+    <div class="p-6 text-2xl font-bold text-blue-600 dark:text-blue-400">Admin</div>
+    <nav class="flex-1 space-y-2 px-4">
+      <a href="index.html" data-page="index" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700">
+        <i data-lucide="layout-dashboard" class="w-5 h-5 mr-2"></i> Dashboard
+      </a>
+      <a href="drivers.html" data-page="drivers" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700">
+        <i data-lucide="users" class="w-5 h-5 mr-2"></i> Drivers
+      </a>
+      <a href="officers.html" data-page="officers" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700">
+        <i data-lucide="shield" class="w-5 h-5 mr-2"></i> Officers
+      </a>
+      <a href="violations.html" data-page="violations" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700">
+        <i data-lucide="alert-triangle" class="w-5 h-5 mr-2"></i> Violations
+      </a>
+      <a href="appeals.html" data-page="appeals" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700">
+        <i data-lucide="inbox" class="w-5 h-5 mr-2"></i> Appeals
+      </a>
+      <!--a href="reports.html" data-page="reports" class="flex items-center p-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700">
+        <i data-lucide="reports" class="w-5 h-5 mr-2"></i> Reports
+      </a-->
+    </nav>
+    <button class="m-4 flex items-center p-2 rounded-lg bg-red-600 text-white hover:bg-red-700">
+      <i data-lucide="log-out" class="w-5 h-5 mr-2"></i> Logout
+    </button>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="flex-1 flex flex-col">
+    <!-- Top bar -->
+    <header class="flex justify-between items-center p-4 bg-white dark:bg-gray-800 shadow">
+      <h1 class="text-xl font-bold">Dashboard Overview</h1>
+      <div class="flex items-center space-x-4">
+        <span id="adminName" class="font-medium">Admin User</span>
+        <button id="darkToggle" class="p-2 rounded-lg bg-gray-200 dark:bg-gray-700">
+          <i data-lucide="moon" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Overview Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 p-6">
+      <div class="p-6 rounded-2xl shadow bg-white dark:bg-gray-800 flex items-center space-x-4">
+        <i data-lucide="alert-triangle" class="w-10 h-10 text-red-500"></i>
+        <div>
+          <p class="text-sm text-gray-500 dark:text-gray-400">Violations</p>
+          <h2 id="violationsCount" class="text-2xl font-bold">0</h2>
+        </div>
+      </div>
+      <div class="p-6 rounded-2xl shadow bg-white dark:bg-gray-800 flex items-center space-x-4">
+        <i data-lucide="users" class="w-10 h-10 text-green-500"></i>
+        <div>
+          <p class="text-sm text-gray-500 dark:text-gray-400">Drivers</p>
+          <h2 id="driversCount" class="text-2xl font-bold">0</h2>
+        </div>
+      </div>
+      <div class="p-6 rounded-2xl shadow bg-white dark:bg-gray-800 flex items-center space-x-4">
+        <i data-lucide="shield" class="w-10 h-10 text-blue-500"></i>
+        <div>
+          <p class="text-sm text-gray-500 dark:text-gray-400">Officers</p>
+          <h2 id="officersCount" class="text-2xl font-bold">0</h2>
+        </div>
+      </div>
+      <div class="p-6 rounded-2xl shadow bg-white dark:bg-gray-800 flex items-center space-x-4">
+        <i data-lucide="inbox" class="w-10 h-10 text-purple-500"></i>
+        <div>
+          <p class="text-sm text-gray-500 dark:text-gray-400">Appeals</p>
+          <h2 id="appealsCount" class="text-2xl font-bold">0</h2>
+        </div>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6 p-6">
+      <div class="p-6 rounded-2xl shadow bg-white dark:bg-gray-800">
+        <h2 class="text-lg font-bold mb-4">Violations Trend</h2>
+        <canvas id="violationsChart"></canvas>
+      </div>
+      <div class="p-6 rounded-2xl shadow bg-white dark:bg-gray-800">
+        <h2 class="text-lg font-bold mb-4">Driver Points Distribution</h2>
+        <canvas id="pointsChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Driver Table -->
+    <section class="p-6">
+      <div class="p-6 rounded-2xl shadow bg-white dark:bg-gray-800">
+        <h2 class="text-lg font-bold mb-4">Drivers List</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-gray-200 dark:bg-gray-700">
+                <th class="p-2">Name</th>
+                <th class="p-2">License</th>
+                <th class="p-2">Points</th>
+                <th class="p-2">Status</th>
+              </tr>
+            </thead>
+            <tbody id="driversTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  // Enable icons
+  lucide.createIcons();
+
+  // Dark mode toggle
+  document.getElementById("darkToggle").addEventListener("click",()=>{
+    document.documentElement.classList.toggle("dark");
+  });
+</script>
+</body>
+</html>

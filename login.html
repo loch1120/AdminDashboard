@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Admin Login</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config={darkMode:'class'}</script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, sendPasswordResetEmail, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAByx95P9yr4vgot9wV46Mx7HKnffPjZtE",
+  authDomain: "driver-scoring-app.firebaseapp.com",
+  projectId: "driver-scoring-app",
+  storageBucket: "driver-scoring-app.firebasestorage.app",
+  messagingSenderId: "555483694975",
+  appId: "1:555483694975:web:6afbab480ed3e6feb17c4a",
+  measurementId: "G-D591VW6KN9"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+
+onAuthStateChanged(auth, user => {
+  if(user) window.location.href = "index.html"; // redirect if already logged in
+});
+
+// Login function
+window.login = async (e) => {
+  e.preventDefault();
+  const email = document.getElementById("email").value;
+  const password = document.getElementById("password").value;
+  const errorMsg = document.getElementById("errorMsg");
+
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+    window.location.href = "index.html";
+  } catch(err) {
+    errorMsg.textContent = err.message;
+  }
+};
+
+// Forgot password function
+window.forgotPassword = async () => {
+  const email = document.getElementById("email").value;
+  const errorMsg = document.getElementById("errorMsg");
+  if(!email) {
+    errorMsg.textContent = "Please enter your email first.";
+    return;
+  }
+  try {
+    await sendPasswordResetEmail(auth, email);
+    errorMsg.textContent = "Password reset email sent!";
+    errorMsg.classList.remove("text-red-500");
+    errorMsg.classList.add("text-green-500");
+  } catch(err) {
+    errorMsg.textContent = err.message;
+    errorMsg.classList.remove("text-green-500");
+    errorMsg.classList.add("text-red-500");
+  }
+};
+</script>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 flex items-center justify-center h-screen">
+  <div class="bg-white dark:bg-gray-800 p-8 rounded-2xl shadow-lg w-full max-w-sm">
+    <h1 class="text-2xl font-bold mb-6 text-center text-gray-800 dark:text-gray-100">Admin Login</h1>
+    <form onsubmit="login(event)" class="space-y-4">
+      <div>
+        <label class="block text-gray-700 dark:text-gray-300 mb-1">Email</label>
+        <input id="email" type="email" required class="w-full p-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100">
+      </div>
+      <div>
+        <label class="block text-gray-700 dark:text-gray-300 mb-1">Password</label>
+        <input id="password" type="password" required class="w-full p-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-800 dark:text-gray-100">
+      </div>
+      <p id="errorMsg" class="text-red-500 text-sm"></p>
+      <button type="submit" class="w-full p-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700">Login</button>
+    </form>
+    <p class="text-center mt-4 text-sm text-gray-600 dark:text-gray-400">
+      <button type="button" onclick="forgotPassword()" class="underline text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200">
+        Forgot Password?
+      </button>
+    </p>
+  </div>
+  <script>lucide.createIcons();</script>
+</body>
+</html>
